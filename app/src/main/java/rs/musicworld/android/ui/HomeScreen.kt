@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
@@ -80,12 +82,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import rs.musicworld.android.R
 import rs.musicworld.android.storage.AppPrefs
 import rs.musicworld.android.storage.AssetStore
 import rs.musicworld.android.storage.InstalledAssets
@@ -475,18 +480,16 @@ private fun HeroPlayCard(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(56.dp),
+                    shape = RoundedCornerShape(18.dp),
+                    shadowElevation = 3.dp,
+                    modifier = Modifier.size(64.dp),
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            Icons.Rounded.MusicNote,
-                            contentDescription = null,
-                            modifier = Modifier.size(30.dp),
-                        )
-                    }
+                    Image(
+                        painter = painterResource(id = R.drawable.app_logo),
+                        contentDescription = "Music World RS logo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -513,22 +516,33 @@ private fun HeroPlayCard(
             }
 
             if (assets.isReady) {
+                val chipColors = AssistChipDefaults.assistChipColors(
+                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                    labelColor = MaterialTheme.colorScheme.onSurface,
+                    leadingIconContentColor = MaterialTheme.colorScheme.primary,
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AssistChip(
                         onClick = {},
-                        label = { Text("PXO4 OK") },
+                        label = { Text("PXO4 OK", fontWeight = FontWeight.SemiBold) },
                         leadingIcon = { Icon(Icons.Rounded.CheckCircle, null, Modifier.size(16.dp)) },
+                        colors = chipColors,
+                        border = null,
                     )
                     if (assets.flacCount > 0) {
                         AssistChip(
                             onClick = {},
-                            label = { Text("${assets.flacCount} FLACs") },
+                            label = { Text("${assets.flacCount} FLACs", fontWeight = FontWeight.SemiBold) },
+                            colors = chipColors,
+                            border = null,
                         )
                     }
                     if (prefs.unlockAll) {
                         AssistChip(
                             onClick = {},
-                            label = { Text("Unlocked") },
+                            label = { Text("Unlocked", fontWeight = FontWeight.SemiBold) },
+                            colors = chipColors,
+                            border = null,
                         )
                     }
                 }
@@ -605,7 +619,7 @@ private fun AssetRow(
                         imageVector = if (ready) Icons.Rounded.CheckCircle else icon,
                         contentDescription = null,
                         tint = if (ready) {
-                            MaterialTheme.colorScheme.primary
+                            MaterialTheme.colorScheme.onPrimaryContainer
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
@@ -668,17 +682,34 @@ private fun AboutBottomSheet(onDismiss: () -> Unit) {
                 .padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = "About musicworld-rs",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    shadowElevation = 2.dp,
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.app_logo),
+                        contentDescription = "Music World RS logo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                Text(
+                    text = "About musicworld-rs",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
             Text(
                 text = "An unofficial, open-source clean-room Rust rewrite of Music World (Com2uS, 2009, LG Cookie Fresh GS290), licensed under Apache-2.0.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             Text(
-                text = "Credits:\n• Original Game: Com2uS (Mingyu Kim, Jiyoung Shin, Hyungun Cho, Sarah Choi)\n• Preservation, RE & FLAC Recordings: Buu342\n• LG GS290 SoundFont: William B. Santos",
+                text = "Credits:\n• Original Game: Com2uS (Mingyu Kim, Jiyoung Shin, Hyungun Cho, Sarah Choi)\n• Preservation, RE & FLAC Recordings: Buu342 (github.com/buu342)\n• LG GS290 SoundFont: William B. Santos",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
