@@ -32,10 +32,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Configure git auth for musicworld-rs/core (if private)
-        if: ${{ secrets.CORE_REPO_TOKEN != '' }}
-        run: |
-          git config --global url."https://x-access-token:${{ secrets.CORE_REPO_TOKEN }}@github.com/".insteadOf "https://github.com/"
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -55,10 +51,6 @@ jobs:
     needs: [asset-guard, rust-check]
     steps:
       - uses: actions/checkout@v4
-      - name: Configure git auth for musicworld-rs/core (if private)
-        if: ${{ secrets.CORE_REPO_TOKEN != '' }}
-        run: |
-          git config --global url."https://x-access-token:${{ secrets.CORE_REPO_TOKEN }}@github.com/".insteadOf "https://github.com/"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
