@@ -1,0 +1,129 @@
+name: Release Android APK
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag name (e.g. v0.1.1)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & Publish Signed Release APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Clean-Room Asset Guard
+        run: |
+          BAD_FILES=$(git ls-files | grep -iE '\.(pxo|sf2|flac|mp3|wav|mid|midi|so|apk|aab|jks|keystore)$|MusicWorld\.txt$' || true)
+          if [ -n "$BAD_FILES" ]; then
+            echo "::error::Forbidden asset or binary committed to repository:"
+            echo "$BAD_FILES"
+            exit 1
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Install cargo-ndk
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      - name: Build native Android libraries
+        working-directory: rust
+        run: |
+          cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o ../app/src/main/jniLibs build --release
+
+      - name: Decode release keystore
+        env:
+          MW_KEYSTORE_BASE64: ${{ secrets.MW_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$MW_KEYSTORE_BASE64" ]; then
+            echo "::error::MW_KEYSTORE_BASE64 secret is not configured."
+            exit 1
+          fi
+          echo "$MW_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/musicworld-release.jks"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Assemble signed Release APK
+        env:
+          MW_KEYSTORE_PATH: ${{ runner.temp }}/musicworld-release.jks
+          MW_KEYSTORE_PASSWORD: ${{ secrets.MW_KEYSTORE_PASSWORD }}
+          MW_KEY_ALIAS: ${{ secrets.MW_KEY_ALIAS }}
+          MW_KEY_PASSWORD: ${{ secrets.MW_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease --stacktrace
+
+      - name: Verify APK signature and prepare release artifact
+        id: pkg
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          APK_SRC="app/build/outputs/apk/release/app-release.apk"
+          APK_OUT="$RUNNER_TEMP/musicworld-android-${TAG}.apk"
+          cp "$APK_SRC" "$APK_OUT"
+
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$APKSIGNER" verify --verbose "$APK_OUT"
+
+          SHA256=$(sha256sum "$APK_OUT" | awk '{print $1}')
+          SIZE_MB=$(awk -v b="$(stat -c%s "$APK_OUT")" 'BEGIN { printf "%.2f", b / 1048576 }')
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "apk_path=$APK_OUT" >> "$GITHUB_OUTPUT"
+          echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
+          echo "size_mb=$SIZE_MB" >> "$GITHUB_OUTPUT"
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/musicworld-release.jks"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.pkg.outputs.tag }}"
+          APK_PATH="${{ steps.pkg.outputs.apk_path }}"
+          SHA256="${{ steps.pkg.outputs.sha256 }}"
+          SIZE_MB="${{ steps.pkg.outputs.size_mb }}"
+
+          cat > "$RUNNER_TEMP/release-notes.md" <<EOF
+          Signed release build of **Music World Android** (\`$TAG\`).
+
+          ### Artifact & Checksum
+          - \`musicworld-android-${TAG}.apk\` (${SIZE_MB} MB, \`arm64-v8a\` + \`armeabi-v7a\` + \`x86_64\`)
+          - **SHA-256:** \`${SHA256}\`
+
+          ### Requirements
+          - Android 8.0 (API 26) or newer
+          - Your own legitimately obtained \`MusicWorld.pxo\` binary (zero copyrighted assets are bundled)
+
+          > Not affiliated with or endorsed by Com2uS or LG Electronics. Report engine quirks in [\`musicworld-rs/core\`](https://github.com/musicworld-rs/core/issues).
+          EOF
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_PATH" --clobber
+          else
+            gh release create "$TAG" "$APK_PATH" \
+              --title "Music World Android $TAG" \
+              --notes-file "$RUNNER_TEMP/release-notes.md" \
+              --generate-notes
+          fi
