@@ -1,0 +1,46 @@
+# Gradle & Android Studio
+.gradle/
+build/
+app/build/
+local.properties
+.idea/
+*.iml
+captures/
+.externalNativeBuild/
+.cxx/
+*.jks
+*.keystore
+
+# Compiled native libraries & APKs
+app/src/main/jniLibs/
+*.apk
+*.aab
+*.so
+
+# Rust
+rust/target/
+rust/Cargo.lock
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*~
+
+# Proprietary / copyrighted game assets (NEVER commit)
+*.pxo
+*.PXO
+*.sf2
+*.SF2
+*.flac
+*.FLAC
+*.mp3
+*.MP3
+*.wav
+*.WAV
+*.mid
+*.MID
+*.midi
+*.MIDI
+MusicWorld.txt
