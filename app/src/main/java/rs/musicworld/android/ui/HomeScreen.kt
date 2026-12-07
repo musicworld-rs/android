@@ -705,7 +705,7 @@ private fun AboutBottomSheet(onDismiss: () -> Unit) {
                 )
             }
             Text(
-                text = "An unofficial, open-source clean-room Rust rewrite of Music World (Com2uS, 2009, LG Cookie Fresh GS290), licensed under Apache-2.0.",
+                text = "An unofficial, open-source clean-room Rust rewrite of Music World (Com2uS, 2007, LG Cookie / Cookie Fresh GS290), licensed under Apache-2.0.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             Text(
@@ -714,7 +714,7 @@ private fun AboutBottomSheet(onDismiss: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                text = "Note: Some gameplay mechanics may occasionally behave slightly differently from the original 2009 hardware — please report any quirks on GitHub Issues!",
+                text = "Note: Some gameplay mechanics may occasionally behave slightly differently from original LG GS290 hardware — please report any quirks on GitHub Issues!",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
