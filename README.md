@@ -1,6 +1,10 @@
 # Music World Android
 
-[![Apache-2.0 License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![Download APK](https://img.shields.io/github/v/release/musicworld-rs/android?style=for-the-badge&logo=android&logoColor=white&label=Download%20APK&color=3DDC84)](https://github.com/musicworld-rs/android/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/musicworld-rs/android/ci.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=CI)](https://github.com/musicworld-rs/android/actions/workflows/ci.yml)
+[![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-34A853?style=for-the-badge&logo=android&logoColor=white)](https://github.com/musicworld-rs/android/releases/latest)
+[![Material 3 Expressive](https://img.shields.io/badge/Material%203-Expressive-7C4DFF?style=for-the-badge&logo=materialdesign&logoColor=white)](https://m3.material.io/)
+[![License: Apache-2.0](https://img.shields.io/github/license/musicworld-rs/android?style=for-the-badge&logo=apache&logoColor=white&color=5E35B1)](LICENSE)
 
 A **Material 3 Expressive** Android app for running the clean-room Rust preservation rewrite of **Music World** (`musicworld-rs/core`) natively on Android phones and tablets.
 
@@ -10,7 +14,7 @@ A **Material 3 Expressive** Android app for running the clean-room Rust preserva
 
 ## Features
 
-- **Native Rust Engine via JNI**: Runs [`musicworld-rs/core`](https://github.com/musicworld-rs/core) (`mw-core` + `mw-pxo`) directly at full native speed on `arm64-v8a` and `armeabi-v7a` with zero emulation overhead.
+- **Native Rust Engine via JNI**: Runs [`musicworld-rs/core`](https://github.com/musicworld-rs/core) (`mw-core` + `mw-pxo`) directly at full native speed on `arm64-v8a`, `armeabi-v7a`, and `x86_64` with zero emulation overhead.
 - **Material 3 Expressive UI**: Built with Jetpack Compose & Material 3 Expressive (`1.5.0-alpha07`), spring-driven motion (`MotionScheme.expressive()`), Dynamic Color on Android 12+, and an expressive Tuney fallback palette.
 - **Bring Your Own Game File (SAF)**: Import your own `MusicWorld.pxo` via Android's Storage Access Framework with instant header/integrity validation.
 - **Hardware-Recorded Audio + MIDI Fallback**:
