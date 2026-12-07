@@ -85,7 +85,7 @@ The APK is output to `app/build/outputs/apk/debug/app-debug.apk`.
 - **Com2uS** — Original creators of *Music World* (2009).
 - **LG Electronics** — Makers of the LG Cookie / Cookie Fresh (GS290).
 - **[Buu342](https://github.com/buu342)** — Game preservation, reverse engineering ([Music World RE write-up](https://buu342.me/blog/projects/00-MusicWorldRE.html)), and hardware FLAC recordings.
-- **William B. Santos** — LG GS290 SoundFont ([willbsantos.weebly.com](http://willbsantos.weebly.com)).
+- **William B. Santos** — LG GS290 SoundFont.
 - **[`musicworld-rs/core`](https://github.com/musicworld-rs/core)** — Clean-room Rust engine (`mw-core`, `mw-pxo`).
 - **Open-source crates & libraries** — Jetpack Compose, Material 3 Expressive, `jni-rs`, `rustysynth`, `claxon`, `hound`, and `cargo-ndk`.
 
