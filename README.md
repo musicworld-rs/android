@@ -5,6 +5,7 @@
 
   <p>
     <a href="https://github.com/musicworld-rs/android/releases/latest"><img src="https://img.shields.io/github/v/release/musicworld-rs/android?style=for-the-badge&logo=android&logoColor=white&label=Download%20APK&color=3DDC84" alt="Download Latest APK" /></a>
+    <a href="https://musicworld-rs.github.io/play/"><img src="https://img.shields.io/badge/Play%20in%20Browser-WebAssembly-325EE6?style=for-the-badge&logo=webassembly&logoColor=white" alt="Play in Browser" /></a>
     <a href="https://github.com/musicworld-rs/android/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/musicworld-rs/android/ci.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=CI" alt="CI Status" /></a>
     <a href="https://github.com/musicworld-rs/android/releases/latest"><img src="https://img.shields.io/badge/Android-8.0%2B-34A853?style=for-the-badge&logo=android&logoColor=white" alt="Android 8.0+" /></a>
     <a href="https://m3.material.io/"><img src="https://img.shields.io/badge/Material%203-Expressive-7C4DFF?style=for-the-badge&logo=materialdesign&logoColor=white" alt="Material 3 Expressive" /></a>
