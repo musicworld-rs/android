@@ -3,14 +3,15 @@
 mod audio_mixer;
 
 use audio_mixer::AndroidAudioMixer;
-use jni::objects::{JByteArray, JClass, JShortArray, JString};
+use jni::objects::{JByteArray, JClass, JObjectArray, JShortArray, JString};
+use jni::sys::jintArray;
 use jni::sys::{jboolean, jdouble, jint, jlong, jstring, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
 use mw_core::{GameState, MusicWorldGame, Renderer, TouchAction, SCREEN_HEIGHT, SCREEN_WIDTH};
 use mw_pxo::songs::load_song_table;
 use mw_pxo::PxoFile;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 const FB_BYTES: usize = SCREEN_WIDTH * SCREEN_HEIGHT * 2; // 240 * 400 * 2 = 192,000 bytes
@@ -68,6 +69,76 @@ pub extern "system" fn Java_rs_musicworld_android_engine_NativeEngine_nativeVali
     env.new_string(msg)
         .map(|s| s.into_raw())
         .unwrap_or(std::ptr::null_mut())
+}
+
+/// Happy Tuney poses for the launcher, in this order: crowd squint, crowd blush ×4, crowd cheer,
+/// results-screen laugh and jump, then the gameplay Big Tuney's rest, squash and stretch frames.
+/// All are decoded from the user's own `MusicWorld.pxo`.
+fn mascot_sprite_addrs(pxo: &PxoFile) -> Vec<u32> {
+    use mw_core::assets::addr;
+    let crowd = |i: u32| pxo.read_ptr(addr::CROWD_TABLE + i * 4).ok();
+    [8, 9, 11, 13, 16]
+        .into_iter()
+        .filter_map(crowd)
+        .chain([addr::CROWD_TUNEY_CHEER[1]])
+        .chain(addr::RESULT_HAPPY_TUNEY)
+        .chain(
+            [0, 1, 3]
+                .into_iter()
+                .filter_map(|i| pxo.read_ptr(addr::BIG_TUNEY_TABLE + i * 4).ok()),
+        )
+        .collect()
+}
+
+/// Returns `[count, (width, height, ARGB pixels…)…]`, or null if the game can't be read.
+#[no_mangle]
+pub extern "system" fn Java_rs_musicworld_android_engine_NativeEngine_nativeMascotSprites(
+    mut env: JNIEnv,
+    _class: JClass,
+    pxo_path: JString,
+) -> jintArray {
+    let Some(path) = get_opt_path(&mut env, &pxo_path) else {
+        return std::ptr::null_mut();
+    };
+    let Ok(pxo) = PxoFile::open(&path) else {
+        return std::ptr::null_mut();
+    };
+    let mut out: Vec<i32> = vec![0];
+    for va in mascot_sprite_addrs(&pxo) {
+        let Ok(spr) = mw_pxo::sprite::Sprite::decode(&pxo, va) else {
+            continue;
+        };
+        let (w, h) = (spr.width as usize, spr.height as usize);
+        if w == 0 || h == 0 || spr.pixels.len() < w * h {
+            continue;
+        }
+        out.push(w as i32);
+        out.push(h as i32);
+        let palette = &spr.palettes_565[3];
+        out.extend(spr.pixels[..w * h].iter().map(|&idx| {
+            if Some(idx) == spr.transparent_index {
+                return 0;
+            }
+            let c = palette.get(idx as usize).copied().unwrap_or(0) as u32;
+            let (r, g, b) = ((c >> 11) & 31, (c >> 5) & 63, c & 31);
+            let (r, g, b) = (
+                (r << 3) | (r >> 2),
+                (g << 2) | (g >> 4),
+                (b << 3) | (b >> 2),
+            );
+            (0xFF00_0000 | (r << 16) | (g << 8) | b) as i32
+        }));
+        out[0] += 1;
+    }
+    match env.new_int_array(out.len() as i32) {
+        Ok(arr) => {
+            if env.set_int_array_region(&arr, 0, &out).is_err() {
+                return std::ptr::null_mut();
+            }
+            arr.into_raw()
+        }
+        Err(_) => std::ptr::null_mut(),
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -361,4 +432,87 @@ pub extern "system" fn Java_rs_musicworld_android_engine_NativeEngine_nativeHasS
     } else {
         JNI_FALSE
     }
+}
+
+/// Progress of the running firmware import, in permille (0..=1000).
+static IMPORT_PROGRESS: AtomicU32 = AtomicU32::new(0);
+
+#[no_mangle]
+pub extern "system" fn Java_rs_musicworld_android_engine_NativeEngine_nativeImportProgress(
+    _env: JNIEnv,
+    _class: JClass,
+) -> jint {
+    IMPORT_PROGRESS.load(Ordering::Relaxed) as jint
+}
+
+/// Import Music World from the files of a phone firmware package (`MPEH.fls`, CUST `.dfat`).
+/// Writes `<out_dir>/MusicWorld.pxo` and, with `render_music`, the 15 tracks rendered by the
+/// phone's own synth into `<music_dir>` under the recorded-track names. Returns `OK\n<report>`
+/// when the game is ready, otherwise `ERR\n<report>`.
+#[no_mangle]
+pub extern "system" fn Java_rs_musicworld_android_engine_NativeEngine_nativeImportFirmware(
+    mut env: JNIEnv,
+    _class: JClass,
+    paths: JObjectArray,
+    out_dir: JString,
+    music_dir: JString,
+    render_music: jboolean,
+) -> jstring {
+    IMPORT_PROGRESS.store(0, Ordering::Relaxed);
+    let msg = (|| -> Result<String, String> {
+        let out = get_opt_path(&mut env, &out_dir).ok_or("no output folder")?;
+        let music = get_opt_path(&mut env, &music_dir);
+        let n = env.get_array_length(&paths).map_err(|e| e.to_string())?;
+        let mut files = Vec::new();
+        for i in 0..n {
+            let obj = env
+                .get_object_array_element(&paths, i)
+                .map_err(|e| e.to_string())?;
+            let path: String = env
+                .get_string(&JString::from(obj))
+                .map_err(|e| e.to_string())?
+                .into();
+            let bytes = std::fs::read(&path).map_err(|e| format!("{path}: {e}"))?;
+            files.push(bytes);
+        }
+        let refs: Vec<(&str, &[u8])> = files.iter().map(|b| ("", b.as_slice())).collect();
+        let mut imp = mw_firmware::import(&refs);
+        drop(refs);
+        if !imp.game_ready() {
+            return Err(imp.report());
+        }
+        IMPORT_PROGRESS.store(50, Ordering::Relaxed);
+        std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+        std::fs::write(out.join("MusicWorld.pxo"), imp.pxo.as_ref().unwrap())
+            .map_err(|e| e.to_string())?;
+        if render_music != JNI_FALSE {
+            if let (Some(music), Some(engine)) = (music, imp.load_engine()) {
+                let tracks = imp.render_music(&engine, &mut |p| {
+                    if let mw_firmware::MusicProgress::Track { index, count, secs } = p {
+                        let frac = (index as f64 + (secs / 90.0).min(0.95)) / count as f64;
+                        IMPORT_PROGRESS.store(50 + (frac * 950.0) as u32, Ordering::Relaxed);
+                    }
+                });
+                if let Some(tracks) = tracks {
+                    std::fs::create_dir_all(&music).map_err(|e| e.to_string())?;
+                    for (t, pcm) in &tracks {
+                        std::fs::write(
+                            music.join(audio_mixer::recorded_wav_name(*t)),
+                            mw_jbs::wav(pcm, 2),
+                        )
+                        .map_err(|e| e.to_string())?;
+                    }
+                }
+            }
+        }
+        IMPORT_PROGRESS.store(1000, Ordering::Relaxed);
+        Ok(imp.report())
+    })();
+    let text = match msg {
+        Ok(r) => format!("OK\n{r}"),
+        Err(r) => format!("ERR\n{r}"),
+    };
+    env.new_string(text)
+        .map(|s| s.into_raw())
+        .unwrap_or(std::ptr::null_mut())
 }

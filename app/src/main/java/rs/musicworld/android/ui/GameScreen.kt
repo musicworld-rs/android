@@ -1,12 +1,7 @@
 package rs.musicworld.android.ui
 
 import android.app.Activity
-import android.content.Context
 import android.graphics.Bitmap
-import android.os.Build
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.os.VibratorManager
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -67,6 +62,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import rs.musicworld.android.engine.AudioThread
 import rs.musicworld.android.engine.NativeEngine
+import rs.musicworld.android.engine.defaultVibrator
+import rs.musicworld.android.engine.playHit
 import rs.musicworld.android.storage.AppPrefs
 import rs.musicworld.android.storage.InstalledAssets
 import rs.musicworld.android.storage.ScaleMode
@@ -161,14 +158,7 @@ fun GameScreen(
     var showOverlay by remember { mutableStateOf(false) }
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
 
-    val vibrator = remember(context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
-        } else {
-            @Suppress("DEPRECATION")
-            context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-        }
-    }
+    val vibrator = remember(context) { context.defaultVibrator() }
 
     BackHandler {
         if (isGameplay && !isPaused) {
@@ -177,7 +167,7 @@ fun GameScreen(
         showOverlay = !showOverlay
     }
 
-    LaunchedEffect(engineHandle, prefs.hapticsEnabled) {
+    LaunchedEffect(engineHandle, prefs.hapticStyle) {
         var lastNanos = 0L
         while (true) {
             val now = withFrameNanos { it }
@@ -192,8 +182,8 @@ fun GameScreen(
             isGameplay = (flags and NativeEngine.FLAG_IS_GAMEPLAY) != 0
             volume = (flags ushr 8) and 0x7
 
-            if (prefs.hapticsEnabled && (flags and NativeEngine.FLAG_VIBRATE_PULSE) != 0) {
-                vibrator?.vibrate(VibrationEffect.createOneShot(18L, 140))
+            if ((flags and NativeEngine.FLAG_VIBRATE_PULSE) != 0) {
+                vibrator?.playHit(prefs.hapticStyle)
             }
             if ((flags and NativeEngine.FLAG_EXIT_REQUESTED) != 0) {
                 onExitToLauncher()

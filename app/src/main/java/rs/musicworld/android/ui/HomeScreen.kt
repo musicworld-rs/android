@@ -1,11 +1,14 @@
 package rs.musicworld.android.ui
 
-import android.content.Intent
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,82 +22,91 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.AudioFile
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.LockOpen
-import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Upload
-import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeTopAppBar
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.MediumTopAppBar
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import rs.musicworld.android.R
+import rs.musicworld.android.engine.NativeEngine
 import rs.musicworld.android.storage.AppPrefs
 import rs.musicworld.android.storage.AssetStore
 import rs.musicworld.android.storage.InstalledAssets
-import rs.musicworld.android.storage.ScaleMode
+
+/** Something long-running on the home screen: [progress] is 0..1, or null while it can't be measured. */
+private data class Busy(val label: String, val progress: Float? = null, val note: String? = null)
+
+/** One plain-language line saying which music the game will play. */
+internal fun musicSummary(assets: InstalledAssets, prefs: AppPrefs): String = when {
+    prefs.midiOnly && assets.sf2File != null -> "SoundFont music"
+    assets.phoneTrackCount > 0 -> "Phone-exact music from your firmware"
+    assets.recordedTrackCount > 0 -> "Recorded music (${assets.recordedTrackCount} tracks)"
+    assets.sf2File != null -> "SoundFont music"
+    else -> "Sound effects only. Add music below."
+}
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -109,28 +121,70 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    var busyLabel by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    var busy by remember { mutableStateOf<Busy?>(null) }
+    var showGuide by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }
+    var reportToShow by remember { mutableStateOf<String?>(null) }
+    val mascots by produceState<MascotSprites?>(null, assets.pxoFile, assets.pxoFile?.lastModified()) {
+        val file = assets.pxoFile
+        value = if (file == null) {
+            null
+        } else {
+            withContext(Dispatchers.Default) {
+                MascotSprites.decode(NativeEngine.nativeMascotSprites(file.absolutePath))
+            }
+        }
+    }
 
     fun runImport(label: String, task: () -> Result<String>) {
         scope.launch {
-            busyLabel = label
+            busy = Busy(label)
             val res = withContext(Dispatchers.IO) { task() }
-            busyLabel = null
+            busy = null
             onAssetsChanged()
             snackbar.showSnackbar(res.fold({ it }, { it.message ?: "Import failed" }))
         }
     }
 
+    fun runFirmwareImport(uris: List<Uri>) {
+        scope.launch {
+            busy = Busy("Reading firmware…")
+            val poll = launch {
+                while (true) {
+                    delay(500)
+                    val p = NativeEngine.nativeImportProgress()
+                    if (p > 0) {
+                        busy = Busy(
+                            label = "Rendering the phone's music · ${p / 10}%",
+                            progress = p / 1000f,
+                            note = "This takes a few minutes. Keep the app open.",
+                        )
+                    }
+                }
+            }
+            val (ok, report) = withContext(Dispatchers.IO) { store.importFirmware(uris, renderMusic = true) }
+            poll.cancel()
+            busy = null
+            onAssetsChanged()
+            reportToShow = report
+            snackbar.showSnackbar(if (ok) "Game imported from your firmware" else "Couldn't get the game from those files")
+        }
+    }
+
+    val pickFirmware = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) runFirmwareImport(uris)
+    }
     val pickPxo = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) runImport("Validating PXO4…") { store.importPxo(uri) }
+        if (uri != null) runImport("Checking MusicWorld.pxo…") { store.importPxo(uri) }
     }
     val pickAudioFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) runImport("Copying FLAC audio…") { store.importAudioFolder(uri) }
+        if (uri != null) runImport("Copying recordings…") { store.importAudioFolder(uri) }
     }
     val pickSf2 = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) runImport("Importing SoundFont…") { store.importSoundfont(uri) }
+        if (uri != null) runImport("Adding SoundFont…") { store.importSoundfont(uri) }
     }
     val importSave = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) runImport("Importing save…") { store.importSave(uri) }
@@ -138,31 +192,22 @@ fun HomeScreen(
     val exportSave = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) runImport("Exporting save…") { store.exportSave(uri) }
     }
+    val importFirmware = { pickFirmware.launch(arrayOf("*/*")) }
 
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
             .nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            LargeTopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            text = "Music World",
-                            fontWeight = FontWeight.ExtraBold,
-                        )
-                        Text(
-                            text = "musicworld-rs · Clean-Room Engine",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                },
+            MediumTopAppBar(
+                title = { Text("Music World", fontWeight = FontWeight.ExtraBold) },
                 actions = {
-                    FilledTonalIconButton(onClick = { showAbout = true }) {
-                        Icon(Icons.Rounded.Info, contentDescription = "About & Credits")
+                    IconButton(onClick = { showGuide = true }) {
+                        Icon(Icons.AutoMirrored.Rounded.HelpOutline, contentDescription = "Help & guide")
                     }
-                    Spacer(Modifier.width(8.dp))
+                    IconButton(onClick = { showSettings = true }) {
+                        Icon(Icons.Rounded.Settings, contentDescription = "Settings")
+                    }
                 },
                 scrollBehavior = scrollBehavior,
             )
@@ -173,234 +218,128 @@ fun HomeScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(28.dp),
         ) {
-            // 1. Expressive Hero Launch Card
             item {
-                HeroPlayCard(
+                HeroCard(
+                    mascots = mascots.takeIf { assets.isReady && busy == null },
                     assets = assets,
                     prefs = prefs,
-                    busyLabel = busyLabel,
-                    onPickPxo = { pickPxo.launch(arrayOf("*/*")) },
+                    busy = busy,
                     onPlay = onLaunchGame,
+                    onImportFirmware = importFirmware,
+                    onPickPxo = { pickPxo.launch(arrayOf("*/*")) },
+                    onOpenGuide = { showGuide = true },
                 )
             }
 
-            // 2. Bring Your Own Files Section
-            item {
-                SectionHeader("Game Files (Bring Your Own)")
-                ElevatedCard(
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.elevatedCardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    ),
-                ) {
-                    Column {
-                        AssetRow(
+            if (assets.isReady) {
+                item {
+                    Section("Your files") {
+                        FileRow(
                             icon = Icons.Rounded.Album,
-                            title = "MusicWorld.pxo",
-                            subtitle = if (assets.isReady) {
-                                "${assets.pxoName ?: "MusicWorld.pxo"} · Verified"
-                            } else {
-                                "Required · compressed or uncompressed PXO4"
+                            title = "Game",
+                            subtitle = when {
+                                assets.pxoName == null -> "MusicWorld.pxo"
+                                assets.pxoName.endsWith("(from firmware)") -> "From your phone firmware"
+                                else -> assets.pxoName
                             },
-                            ready = assets.isReady,
-                            onPick = { pickPxo.launch(arrayOf("*/*")) },
-                            onClear = null,
-                        )
-                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                        AssetRow(
+                            ready = true,
+                        ) {
+                            TextButton(onClick = { pickPxo.launch(arrayOf("*/*")) }, enabled = busy == null) {
+                                Text("Change")
+                            }
+                        }
+                        RowDivider()
+                        FileRow(
                             icon = Icons.Rounded.GraphicEq,
-                            title = "Hardware FLAC Soundtrack",
-                            subtitle = if (assets.flacCount > 0 || assets.soundsCount > 0) {
-                                "${assets.flacCount} FLAC track(s), ${assets.soundsCount} SFX WAV(s)"
-                            } else {
-                                "Optional · pick FLAC/ or Music World/ folder for 100% phone audio"
+                            title = "Music",
+                            subtitle = when {
+                                assets.phoneTrackCount > 0 -> "Phone-exact · ${assets.phoneTrackCount} tracks"
+                                assets.recordedTrackCount > 0 -> "Recordings · ${assets.recordedTrackCount} tracks"
+                                else -> "Optional · a folder of FLAC recordings"
                             },
                             ready = assets.flacCount > 0,
-                            onPick = { pickAudioFolder.launch(null) },
-                            onClear = if (assets.flacCount > 0 || assets.soundsCount > 0) {
-                                {
+                        ) {
+                            if (assets.flacCount > 0) {
+                                IconButton(onClick = {
                                     store.clearFlacAudio()
                                     onAssetsChanged()
+                                }) {
+                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove music")
                                 }
                             } else {
-                                null
-                            },
-                        )
-                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                        AssetRow(
+                                TextButton(onClick = { pickAudioFolder.launch(null) }, enabled = busy == null) {
+                                    Text("Add")
+                                }
+                            }
+                        }
+                        RowDivider()
+                        FileRow(
                             icon = Icons.Rounded.AudioFile,
-                            title = "General MIDI SoundFont (.sf2)",
-                            subtitle = if (assets.sf2File != null) {
-                                assets.sf2Name ?: "soundfont.sf2"
-                            } else {
-                                "Optional · pure-Rust MIDI synthesis fallback"
-                            },
+                            title = "SoundFont",
+                            subtitle = assets.sf2Name?.takeIf { assets.sf2File != null }
+                                ?: "Optional · plays the game's MIDI music",
                             ready = assets.sf2File != null,
-                            onPick = { pickSf2.launch(arrayOf("*/*")) },
-                            onClear = if (assets.sf2File != null) {
-                                {
+                        ) {
+                            if (assets.sf2File != null) {
+                                IconButton(onClick = {
                                     store.clearSoundfont()
                                     onAssetsChanged()
+                                }) {
+                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove SoundFont")
                                 }
                             } else {
-                                null
-                            },
-                        )
-                    }
-                }
-            }
-
-            // 3. Playback & Display Options
-            item {
-                SectionHeader("Playback & Display")
-                ElevatedCard(
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.elevatedCardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    ),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = "Music Source",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                                SegmentedButton(
-                                    selected = !prefs.midiOnly,
-                                    onClick = { onPrefsChanged(prefs.copy(midiOnly = false)) },
-                                    shape = SegmentedButtonDefaults.itemShape(0, 2),
-                                    label = { Text("Hardware FLAC") },
-                                )
-                                SegmentedButton(
-                                    selected = prefs.midiOnly,
-                                    onClick = { onPrefsChanged(prefs.copy(midiOnly = true)) },
-                                    shape = SegmentedButtonDefaults.itemShape(1, 2),
-                                    label = { Text("SoundFont MIDI") },
-                                )
+                                TextButton(onClick = { pickSf2.launch(arrayOf("*/*")) }, enabled = busy == null) {
+                                    Text("Add")
+                                }
                             }
                         }
-
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = "Viewport Scaling",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                                SegmentedButton(
-                                    selected = prefs.scaleMode == ScaleMode.FIT_SCREEN,
-                                    onClick = { onPrefsChanged(prefs.copy(scaleMode = ScaleMode.FIT_SCREEN)) },
-                                    shape = SegmentedButtonDefaults.itemShape(0, 2),
-                                    icon = { Icon(Icons.Rounded.AspectRatio, null, Modifier.size(18.dp)) },
-                                    label = { Text("Fit Screen") },
-                                )
-                                SegmentedButton(
-                                    selected = prefs.scaleMode == ScaleMode.INTEGER_PIXEL,
-                                    onClick = { onPrefsChanged(prefs.copy(scaleMode = ScaleMode.INTEGER_PIXEL)) },
-                                    shape = SegmentedButtonDefaults.itemShape(1, 2),
-                                    label = { Text("Integer Pixel") },
-                                )
-                            }
-                        }
-
-                        HorizontalDivider()
-
-                        ToggleRow(
-                            icon = Icons.Rounded.LockOpen,
-                            title = "Unlock All Modes & Songs",
-                            subtitle = "Non-destructive override (same as --unlock-all)",
-                            checked = prefs.unlockAll,
-                            onCheckedChange = { onPrefsChanged(prefs.copy(unlockAll = it)) },
-                        )
-                        ToggleRow(
-                            icon = Icons.Rounded.Vibration,
-                            title = "Hardware Haptics",
-                            subtitle = "Trigger phone vibration when in-game Vibration is ON",
-                            checked = prefs.hapticsEnabled,
-                            onCheckedChange = { onPrefsChanged(prefs.copy(hapticsEnabled = it)) },
-                        )
-                        ToggleRow(
-                            icon = Icons.Rounded.LightMode,
-                            title = "Keep Screen On",
-                            subtitle = "Prevent sleep during songs and cutscenes",
-                            checked = prefs.keepScreenOn,
-                            onCheckedChange = { onPrefsChanged(prefs.copy(keepScreenOn = it)) },
-                        )
-                    }
-                }
-            }
-
-            // 4. Binary-Compatible Save Manager
-            item {
-                SectionHeader("Save Data (MusicWorld.txt)")
-                ElevatedCard(
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.elevatedCardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    ),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Rounded.Save,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Column {
-                                Text(
-                                    text = if (assets.saveExists) "4,096-byte save active" else "Fresh save (starts on launch)",
-                                    style = MaterialTheme.typography.titleSmall,
-                                )
-                                Text(
-                                    text = "100% binary-compatible with desktop and LG GS290 saves",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        RowDivider()
+                        FileRow(
+                            icon = Icons.Rounded.Save,
+                            title = "Save data",
+                            subtitle = if (assets.saveExists) "Progress saved" else "Created when you play",
+                            ready = assets.saveExists,
                         ) {
-                            FilledTonalButton(
-                                onClick = { importSave.launch(arrayOf("*/*")) },
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Icon(Icons.Rounded.Upload, null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Import")
-                            }
-                            FilledTonalButton(
-                                onClick = { exportSave.launch("MusicWorld.txt") },
-                                enabled = assets.saveExists,
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Icon(Icons.Rounded.Download, null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Export")
-                            }
-                            OutlinedButton(
-                                onClick = { showResetConfirm = true },
-                                enabled = assets.saveExists,
-                            ) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Reset save", Modifier.size(18.dp))
-                            }
+                            SaveMenu(
+                                saveExists = assets.saveExists,
+                                onImport = { importSave.launch(arrayOf("*/*")) },
+                                onExport = { exportSave.launch("MusicWorld.txt") },
+                                onReset = { showResetConfirm = true },
+                            )
                         }
                     }
                 }
-                Spacer(Modifier.height(16.dp))
+
+                item {
+                    Section("Phone firmware") {
+                        LinkRow(
+                            icon = Icons.Rounded.Memory,
+                            title = "Import from phone firmware",
+                            subtitle = "Gets the game and phone-exact music",
+                            enabled = busy == null,
+                            onClick = importFirmware,
+                        )
+                        RowDivider()
+                        LinkRow(
+                            icon = Icons.AutoMirrored.Rounded.HelpOutline,
+                            title = "Help & guide",
+                            subtitle = "Where to find the files, and what each step does",
+                            onClick = { showGuide = true },
+                        )
+                        assets.firmwareReport?.let { report ->
+                            RowDivider()
+                            LinkRow(
+                                icon = Icons.Rounded.Description,
+                                title = "Last import report",
+                                subtitle = "Copy it into a GitHub issue",
+                                onClick = { reportToShow = report },
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -409,7 +348,7 @@ fun HomeScreen(
         AlertDialog(
             onDismissRequest = { showResetConfirm = false },
             title = { Text("Reset save data?") },
-            text = { Text("This permanently deletes your local MusicWorld.txt high scores and Story Mode progress.") },
+            text = { Text("This deletes your high scores and Story Mode progress on this device. It can't be undone.") },
             confirmButton = {
                 Button(
                     onClick = {
@@ -421,63 +360,98 @@ fun HomeScreen(
                         containerColor = MaterialTheme.colorScheme.error,
                         contentColor = MaterialTheme.colorScheme.onError,
                     ),
-                ) {
-                    Text("Reset")
-                }
+                ) { Text("Reset") }
             },
-            dismissButton = {
-                TextButton(onClick = { showResetConfirm = false }) { Text("Cancel") }
-            },
+            dismissButton = { TextButton(onClick = { showResetConfirm = false }) { Text("Cancel") } },
         )
     }
 
+    reportToShow?.let { report ->
+        AlertDialog(
+            onDismissRequest = { reportToShow = null },
+            title = { Text("Firmware import report") },
+            text = {
+                Text(
+                    report,
+                    fontFamily = FontFamily.Monospace,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("Music World firmware report", report))
+                    reportToShow = null
+                    scope.launch { snackbar.showSnackbar("Report copied. Paste it into a GitHub issue.") }
+                }) { Text("Copy report") }
+            },
+            dismissButton = { TextButton(onClick = { reportToShow = null }) { Text("Close") } },
+        )
+    }
+
+    if (showGuide) {
+        FirmwareGuideSheet(
+            onDismiss = { showGuide = false },
+            onImport = if (busy == null) {
+                {
+                    showGuide = false
+                    importFirmware()
+                }
+            } else {
+                null
+            },
+        )
+    }
+    if (showSettings) {
+        SettingsSheet(
+            assets = assets,
+            prefs = prefs,
+            onPrefsChanged = onPrefsChanged,
+            onOpenAbout = {
+                showSettings = false
+                showAbout = true
+            },
+            onDismiss = { showSettings = false },
+        )
+    }
     if (showAbout) {
-        AboutBottomSheet(onDismiss = { showAbout = false })
+        AboutSheet(onDismiss = { showAbout = false })
     }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun HeroPlayCard(
+private fun HeroCard(
+    mascots: MascotSprites?,
     assets: InstalledAssets,
     prefs: AppPrefs,
-    busyLabel: String?,
-    onPickPxo: () -> Unit,
+    busy: Busy?,
     onPlay: () -> Unit,
+    onImportFirmware: () -> Unit,
+    onPickPxo: () -> Unit,
+    onOpenGuide: () -> Unit,
 ) {
-    val containerColor by animateColorAsState(
-        targetValue = if (assets.isReady) {
-            MaterialTheme.colorScheme.primaryContainer
-        } else {
-            MaterialTheme.colorScheme.secondaryContainer
-        },
-        label = "heroColor",
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (assets.isReady) {
-            MaterialTheme.colorScheme.onPrimaryContainer
-        } else {
-            MaterialTheme.colorScheme.onSecondaryContainer
-        },
-        label = "heroContentColor",
-    )
-
+    // The Tuneys stand on the card's top edge, drawn after it so they sit in front.
+    val perchHeight = mascots?.perchHeight() ?: 0.dp
+    Box {
     ElevatedCard(
+        modifier = Modifier.padding(top = if (mascots != null) perchHeight - 6.dp else 0.dp),
         shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.elevatedCardColors(
-            containerColor = containerColor,
-            contentColor = contentColor,
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
         ),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(22.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
@@ -486,254 +460,222 @@ private fun HeroPlayCard(
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.app_logo),
-                        contentDescription = "Music World RS logo",
+                        contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
                     Text(
-                        text = if (assets.isReady) "Ready to Play" else "Add MusicWorld.pxo",
+                        text = if (assets.isReady) "Ready to play" else "Add your game",
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
                         text = if (assets.isReady) {
-                            when {
-                                !prefs.midiOnly && assets.flacCount > 0 ->
-                                    "Hardware FLAC audio (${assets.flacCount} tracks) active"
-                                assets.sf2File != null ->
-                                    "Pure-Rust SoundFont MIDI active"
-                                else ->
-                                    "PXO WAV SFX active · add FLACs or .sf2 for music"
-                            }
+                            musicSummary(assets, prefs) + if (prefs.unlockAll) " · All songs unlocked" else ""
                         } else {
-                            "No copyrighted files are bundled. Select your own LG GS290 MusicWorld.pxo to start."
+                            "No game files come with this app. Use your own phone's."
                         },
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
             }
 
-            if (assets.isReady) {
-                val chipColors = AssistChipDefaults.assistChipColors(
-                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                    labelColor = MaterialTheme.colorScheme.onSurface,
-                    leadingIconContentColor = MaterialTheme.colorScheme.primary,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AssistChip(
-                        onClick = {},
-                        label = { Text("PXO4 OK", fontWeight = FontWeight.SemiBold) },
-                        leadingIcon = { Icon(Icons.Rounded.CheckCircle, null, Modifier.size(16.dp)) },
-                        colors = chipColors,
-                        border = null,
-                    )
-                    if (assets.flacCount > 0) {
-                        AssistChip(
-                            onClick = {},
-                            label = { Text("${assets.flacCount} FLACs", fontWeight = FontWeight.SemiBold) },
-                            colors = chipColors,
-                            border = null,
-                        )
-                    }
-                    if (prefs.unlockAll) {
-                        AssistChip(
-                            onClick = {},
-                            label = { Text("Unlocked", fontWeight = FontWeight.SemiBold) },
-                            colors = chipColors,
-                            border = null,
-                        )
-                    }
-                }
-            }
-
-            if (busyLabel != null) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.padding(vertical = 6.dp),
-                ) {
-                    LoadingIndicator(modifier = Modifier.size(32.dp))
-                    Text(busyLabel, style = MaterialTheme.typography.titleMedium)
-                }
-            } else {
-                Button(
-                    onClick = if (assets.isReady) onPlay else onPickPxo,
+            when {
+                busy != null -> BusyBlock(busy)
+                assets.isReady -> Button(
+                    onClick = onPlay,
                     shape = CircleShape,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(56.dp),
                 ) {
-                    Icon(
-                        if (assets.isReady) Icons.Rounded.PlayArrow else Icons.Rounded.FolderOpen,
-                        contentDescription = null,
-                        modifier = Modifier.size(24.dp),
-                    )
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(24.dp))
                     Spacer(Modifier.width(8.dp))
+                    Text("Play", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                }
+                else -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = onImportFirmware,
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(56.dp),
+                    ) {
+                        Icon(Icons.Rounded.Memory, contentDescription = null, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Import phone firmware", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    }
                     Text(
-                        text = if (assets.isReady) "Play Music World" else "Select MusicWorld.pxo",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
+                        text = "Gets the game, and the phone's own music, from your phone's firmware files.",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(horizontal = 8.dp),
                     )
+                    val onCard = LocalContentColor.current
+                    OutlinedButton(
+                        onClick = onPickPxo,
+                        shape = CircleShape,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = onCard),
+                        border = BorderStroke(1.dp, onCard.copy(alpha = 0.6f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("I already have MusicWorld.pxo")
+                    }
+                    TextButton(
+                        onClick = onOpenGuide,
+                        colors = ButtonDefaults.textButtonColors(contentColor = onCard),
+                        modifier = Modifier.align(Alignment.CenterHorizontally),
+                    ) {
+                        Text("How do I get these files?", fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
+        }
+    }
+    mascots?.let { PerchedTuneys(it, height = perchHeight) }
+    }
+}
+
+@Composable
+private fun BusyBlock(busy: Busy) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.padding(vertical = 4.dp),
+    ) {
+        Text(busy.label, style = MaterialTheme.typography.titleMedium)
+        if (busy.progress != null) {
+            LinearProgressIndicator(progress = { busy.progress }, modifier = Modifier.fillMaxWidth())
+        } else {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
+        busy.note?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+    }
+}
+
+@Composable
+private fun Section(title: String, content: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(start = 8.dp),
+        )
+        ElevatedCard(
+            shape = MaterialTheme.shapes.large,
+            colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        ) {
+            Column(modifier = Modifier.padding(vertical = 4.dp)) { content() }
         }
     }
 }
 
 @Composable
-private fun SectionHeader(title: String) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.titleSmall,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 6.dp, bottom = 8.dp),
+private fun RowDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(start = 72.dp, end = 16.dp),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
     )
 }
 
 @Composable
-private fun AssetRow(
+private fun RowIcon(icon: ImageVector, highlighted: Boolean) {
+    Surface(
+        shape = CircleShape,
+        color = if (highlighted) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier.size(40.dp),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (highlighted) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun FileRow(
     icon: ImageVector,
     title: String,
     subtitle: String,
     ready: Boolean,
-    onPick: () -> Unit,
-    onClear: (() -> Unit)?,
+    trailing: @Composable () -> Unit,
 ) {
     ListItem(
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        leadingContent = {
-            Surface(
-                shape = CircleShape,
-                color = if (ready) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceVariant
-                },
-                modifier = Modifier.size(42.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = if (ready) Icons.Rounded.CheckCircle else icon,
-                        contentDescription = null,
-                        tint = if (ready) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
-                }
-            }
-        },
+        leadingContent = { RowIcon(icon, highlighted = ready) },
         headlineContent = { Text(title, fontWeight = FontWeight.SemiBold) },
         supportingContent = { Text(subtitle) },
-        trailingContent = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (onClear != null) {
-                    IconButton(onClick = onClear) {
-                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove")
-                    }
-                }
-                FilledTonalButton(onClick = onPick) {
-                    Text(if (ready) "Change" else "Select")
-                }
-            }
-        },
+        trailingContent = trailing,
     )
 }
 
 @Composable
-private fun ToggleRow(
+private fun LinkRow(
     icon: ImageVector,
     title: String,
     subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
-    }
+    ListItem(
+        modifier = Modifier.clickable(enabled = enabled, onClick = onClick),
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        leadingContent = { RowIcon(icon, highlighted = false) },
+        headlineContent = { Text(title, fontWeight = FontWeight.SemiBold) },
+        supportingContent = { Text(subtitle) },
+        trailingContent = { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null) },
+    )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AboutBottomSheet(onDismiss: () -> Unit) {
-    val context = LocalContext.current
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    shadowElevation = 2.dp,
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.app_logo),
-                        contentDescription = "Music World RS logo",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-                Text(
-                    text = "About musicworld-rs",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-            Text(
-                text = "An unofficial, open-source clean-room Rust rewrite of Music World (Com2uS, 2007, LG Cookie / Cookie Fresh GS290), licensed under Apache-2.0.",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Text(
-                text = "Credits:\n• Original Game: Com2uS (Mingyu Kim, Jiyoung Shin, Hyungun Cho, Sarah Choi)\n• Preservation, RE & FLAC Recordings: Buu342 (github.com/buu342)\n• LG GS290 SoundFont: William B. Santos",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                text = "Note: Some gameplay mechanics may occasionally behave slightly differently from original LG GS290 hardware — please report any quirks on GitHub Issues!",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                text = "Disclaimer: Not affiliated with or endorsed by Com2uS or LG Electronics. Zero copyrighted assets are bundled.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            FilledTonalButton(
+private fun SaveMenu(
+    saveExists: Boolean,
+    onImport: () -> Unit,
+    onExport: () -> Unit,
+    onReset: () -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) {
+            Icon(Icons.Rounded.MoreVert, contentDescription = "Save data options")
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text("Import save…") },
+                leadingIcon = { Icon(Icons.Rounded.Upload, contentDescription = null) },
                 onClick = {
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/musicworld-rs"))
-                    context.startActivity(intent)
+                    open = false
+                    onImport()
                 },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(CircleShape),
-            ) {
-                Text("Visit github.com/musicworld-rs")
-            }
+            )
+            DropdownMenuItem(
+                text = { Text("Export save…") },
+                leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
+                enabled = saveExists,
+                onClick = {
+                    open = false
+                    onExport()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Reset save…") },
+                leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null) },
+                enabled = saveExists,
+                onClick = {
+                    open = false
+                    onReset()
+                },
+            )
         }
     }
 }

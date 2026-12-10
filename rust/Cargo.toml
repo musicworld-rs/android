@@ -11,6 +11,8 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 mw-pxo = { git = "https://github.com/musicworld-rs/core.git", branch = "main" }
 mw-core = { git = "https://github.com/musicworld-rs/core.git", branch = "main" }
+mw-firmware = { git = "https://github.com/musicworld-rs/core.git", branch = "main" }
+mw-jbs = { git = "https://github.com/musicworld-rs/core.git", branch = "main" }
 jni = "0.21"
 rustysynth = "1.3"
 hound = "3.5"
