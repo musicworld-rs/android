@@ -50,6 +50,28 @@
 
 ---
 
+## Supported Phones
+
+Firmware import works with LG feature-phone firmware that holds an `MPEH.fls` code image and a CUST `.dfat` disk image. If your download is a `.kdz`, unpack it on a computer first (see **Help & guide** in the app).
+
+| Phone | Did it ship Music World? | Firmware import |
+|---|---|---|
+| **GS290** Cookie Fresh | ✅ Confirmed | ✅ Supported and tested |
+| **GD510** Pop | ✅ Confirmed | 🧪 Experimental, untested |
+| **KM570** Cookie Gig | ✅ Confirmed | 🧪 Experimental, untested |
+| **GM360 / GM360i** Viewty Snap | ❔ Not confirmed | 🧪 Experimental, untested |
+| **GT350** Town | ❔ Not confirmed | 🧪 Experimental, untested |
+| **KP500 / KP501 / KP502** Cookie | ❔ Not confirmed | 🧪 Experimental, untested |
+
+On an experimental phone the import still runs, warns that the model is untested, and checks every step on its own. The game can import fine while phone-exact music fails if the phone uses a synth the app doesn't recognise yet. In that case, add your own FLAC recordings or a SoundFont instead. Firmware for different regions of the same phone can also differ, so one region may work where another doesn't.
+
+> [!TIP]
+> **Tried a phone or firmware not marked as tested?** Please [open an issue in `musicworld-rs/core`](https://github.com/musicworld-rs/core/issues) with the copied import report (the **Copy report** button). It only contains the model, version, step results and file hashes. Please don't attach firmware or game files.
+
+The full list, including which game builds are known to work, is in [Compatibility](https://github.com/musicworld-rs/core/blob/main/docs/COMPATIBILITY.md).
+
+---
+
 ## Building from Source
 
 ### Prerequisites
