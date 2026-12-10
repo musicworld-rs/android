@@ -16,7 +16,7 @@
 > [!IMPORTANT]
 > **Bring Your Own Game File — Zero Copyrighted Assets Included**
 >
-> This repository and all release APKs contain **zero copyrighted game files** (`.pxo`, `.sf2`, `.flac`, `.wav`, `.mid`, or save files). You must supply your own legitimately obtained copy of `MusicWorld.pxo` from an LG Cookie / Cookie Fresh (GS290).
+> This repository and all release APKs contain **zero copyrighted game files** (`.pxo`, `.sf2`, `.flac`, `.wav`, `.mid`, or save files). You supply your own game: import it straight from your phone's firmware, or pick a `MusicWorld.pxo` you already have (from an LG Cookie Fresh GS290 or another phone that shipped it).
 >
 > *Independent, non-commercial fan preservation project — not affiliated with, endorsed by, or sponsored by Com2uS or LG Electronics.*
 
@@ -24,12 +24,13 @@
 
 ## Download & Install
 
-1. Download the latest signed APK from [**Releases**](https://github.com/musicworld-rs/android/releases/latest) (`musicworld-android-vX.Y.Z.apk`, ~3.3 MB).
+1. Download the latest signed APK from [**Releases**](https://github.com/musicworld-rs/android/releases/latest) (`musicworld-android-vX.Y.Z.apk`).
 2. Install the APK on any phone or tablet running **Android 8.0 (API 26) or newer** (`arm64-v8a`, `armeabi-v7a`, and `x86_64` supported).
-3. Open **Music World** and tap **Select MusicWorld.pxo** to import your raw compressed `MusicWorld.pxo` or `uncompressed.pxo` (verified automatically on import).
-4. *(Optional)* Import a folder of hardware-recorded **`.flac`** tracks for 100% phone-accurate music, and/or any General MIDI **`.sf2` SoundFont** for real-time MIDI synthesis.
-   *(Embedded `.wav` sound effects from `MusicWorld.pxo` play out of the box even without a SoundFont or FLAC folder.)*
-5. Tap **Play Music World**! Use Android's **Back** gesture in-game to open the floating volume / pause / launcher quick-controls pill.
+3. Open **Music World** and add your game, either way:
+   - **Import phone firmware** (recommended): select your phone's firmware files (on the GS290, `MPEH.fls` and the CUST `.dfat`, unpacked from LG's `.kdz`). The app extracts the game and renders the music through the phone's own synth, so it sounds exactly like the phone. This takes a few minutes, once. The in-app **Help & guide** walks through it.
+   - **I already have MusicWorld.pxo**: a raw compressed `MusicWorld.pxo` or an `uncompressed.pxo` (checked on import).
+4. *(Optional)* Add a folder of hardware-recorded **`.flac`** tracks, or a General MIDI **`.sf2` SoundFont**, if you didn't import from firmware. The game's own sound effects play either way.
+5. Tap **Play**. Use Android's **Back** gesture in-game to open the volume / pause / launcher controls.
 
 ---
 
@@ -37,11 +38,12 @@
 
 | Area | Highlights |
 |---|---|
+| **Firmware Import** | Pick your phone's firmware files and the app identifies the phone, extracts `MusicWorld.pxo` and renders **phone-exact music** with the phone's own synth (`mw-firmware` + `mw-jbs`). Each stage reports PASS / WARN / FAIL, with a copyable report for GitHub issues. The LG GS290 is supported; other phones are experimental |
 | **Native Rust Engine (JNI)** | Runs [`musicworld-rs/core`](https://github.com/musicworld-rs/core) (`mw-core` + `mw-pxo`) directly at native speed across `arm64-v8a`, `armeabi-v7a`, and `x86_64` — zero emulation overhead |
 | **Material 3 Expressive UI** | Jetpack Compose + `MaterialExpressiveTheme`, spring-driven `MotionScheme.expressive()`, Dynamic Color (Android 12+), and an expressive Tuney fallback palette |
-| **Crisp Rendering & Touch** | Exact `240×400` touch/drag coordinate mapping, nearest-neighbor pixel filtering (`Fit Screen` or `Integer Pixel`), edge-to-edge immersive fullscreen, and hardware vibration feedback |
-| **Hardware Audio + MIDI** | Pure-Rust `claxon` `.flac` / `.wav` hardware soundtrack playback, real-time `rustysynth` `.sf2` MIDI fallback, and embedded PXO `.wav` sound effects mixed at 44.1 kHz over low-latency `AudioTrack` |
-| **Save Manager** | Automatically persists binary-compatible 4,096-byte `MusicWorld.txt` saves (interchangeable with desktop and LG GS290), with one-tap Import, Export, and Reset |
+| **Crisp Rendering & Touch** | Exact `240×400` touch/drag coordinate mapping, nearest-neighbor pixel filtering (`Fill screen` or `Sharp pixels`), edge-to-edge immersive fullscreen, and vibration on note hits in four styles (Off, Light, Strong, or a buzzy old-phone motor) |
+| **Phone Audio + MIDI** | Phone-exact `.wav` renders from your firmware or `claxon` `.flac` hardware recordings, real-time `rustysynth` `.sf2` MIDI fallback, and embedded PXO `.wav` sound effects mixed at 44.1 kHz over low-latency `AudioTrack` |
+| **Save Manager** | Automatically persists binary-compatible 4,096-byte `MusicWorld.txt` saves (interchangeable with desktop and LG GS290), with Import, Export, and Reset in the Save data menu |
 
 > [!NOTE]
 > While `musicworld-rs/core` aims for faithful 1:1 behavior against original LG GS290 hardware, some edge-case mechanics or timing quirks may occasionally behave slightly differently. If you spot anything off, please [open an issue in `musicworld-rs/core`](https://github.com/musicworld-rs/core/issues)!
@@ -85,11 +87,11 @@ Output: `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Project Structure
 
-- `rust/` — Rust JNI bridge (`mw-android-jni`) linking `mw-core` + `mw-pxo`, 44.1 kHz stereo audio mixer (`claxon` FLAC + `rustysynth` MIDI + PXO WAV SFX), and direct RGB565 frame export.
+- `rust/` — Rust JNI bridge (`mw-android-jni`) linking `mw-core` + `mw-pxo` + `mw-firmware` + `mw-jbs` (firmware import and phone-synth rendering), 44.1 kHz stereo audio mixer (`claxon` FLAC + `rustysynth` MIDI + PXO WAV SFX), and direct RGB565 frame export.
 - `app/src/main/java/rs/musicworld/android/`
   - `engine/` — `NativeEngine.kt` (JNI bindings) and `AudioThread.kt` (low-latency `AudioTrack` loop).
-  - `storage/` — `AssetStore.kt` (SAF file/folder import, validation, save import/export, preferences).
-  - `ui/` — `HomeScreen.kt`, `GameScreen.kt`, and `ui/theme/Theme.kt` (Material 3 Expressive).
+  - `storage/` — `AssetStore.kt` (SAF file/folder import, firmware import, validation, save import/export, preferences).
+  - `ui/` — `HomeScreen.kt` (launcher), `HomeSheets.kt` (firmware guide, settings, about), `GameScreen.kt`, and `ui/theme/Theme.kt` (Material 3 Expressive).
 
 ---
 
@@ -99,7 +101,7 @@ Output: `app/build/outputs/apk/debug/app-debug.apk`.
 - **Hardware Platform:** **LG Electronics** — LG Cookie / Cookie Fresh (GS290).
 - **Preservation, RE & Hardware Recordings:** **[Buu342](https://github.com/buu342)** ([Music World RE write-up](https://buu342.me/blog/projects/00-MusicWorldRE.html)).
 - **LG GS290 SoundFont:** **William B. Santos**.
-- **Core Engine:** [`musicworld-rs/core`](https://github.com/musicworld-rs/core) (`mw-core`, `mw-pxo`).
+- **Core Engine:** [`musicworld-rs/core`](https://github.com/musicworld-rs/core) (`mw-core`, `mw-pxo`, `mw-firmware`, `mw-jbs`).
 - **Open-Source Stack:** Jetpack Compose, Material 3 Expressive, `jni-rs`, `rustysynth`, `claxon`, `hound`, and `cargo-ndk`.
 
 ---

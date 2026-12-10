@@ -20,6 +20,24 @@ object NativeEngine {
 
     external fun nativeValidatePxo(pxoPath: String): String
 
+    /**
+     * Extracts Music World from phone firmware files (MPEH.fls, CUST .dfat). Writes
+     * `outDir/MusicWorld.pxo` and, if [renderMusic], phone-exact tracks into [musicDir].
+     * Returns "OK\n<report>" or "ERR\n<report>". Long-running: call off the main thread.
+     */
+    external fun nativeImportFirmware(
+        paths: Array<String>,
+        outDir: String,
+        musicDir: String,
+        renderMusic: Boolean,
+    ): String
+
+    /** Progress of [nativeImportFirmware] in permille (0..1000). */
+    external fun nativeImportProgress(): Int
+
+    /** Happy Tuney sprites decoded from the user's game: `[count, (w, h, ARGB…)…]`, or null. */
+    external fun nativeMascotSprites(pxoPath: String): IntArray?
+
     external fun nativeCreate(
         pxoPath: String,
         sf2Path: String?,

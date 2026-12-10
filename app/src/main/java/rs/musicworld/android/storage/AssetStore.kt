@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.documentfile.provider.DocumentFile
+import rs.musicworld.android.engine.HapticStyle
 import rs.musicworld.android.engine.NativeEngine
 import java.io.File
 
@@ -15,7 +16,7 @@ enum class ScaleMode {
 data class AppPrefs(
     val unlockAll: Boolean = false,
     val midiOnly: Boolean = false,
-    val hapticsEnabled: Boolean = true,
+    val hapticStyle: HapticStyle = HapticStyle.LIGHT,
     val keepScreenOn: Boolean = true,
     val scaleMode: ScaleMode = ScaleMode.FIT_SCREEN,
 )
@@ -27,8 +28,14 @@ data class InstalledAssets(
     val sf2Name: String?,
     val flacDir: File,
     val soundsDir: File,
+    /** All soundtrack files (recordings + phone renders); the engine plays whichever it finds. */
     val flacCount: Int,
+    /** `.flac` recordings imported from a folder. */
+    val recordedTrackCount: Int,
+    /** `.wav` tracks rendered from the user's firmware with the phone's own synth. */
+    val phoneTrackCount: Int,
     val soundsCount: Int,
+    val firmwareReport: String?,
     val saveFile: File,
     val saveExists: Boolean,
 ) {
@@ -49,7 +56,10 @@ class AssetStore(private val context: Context) {
     fun loadPrefs(): AppPrefs = AppPrefs(
         unlockAll = prefs.getBoolean("unlock_all", false),
         midiOnly = prefs.getBoolean("midi_only", false),
-        hapticsEnabled = prefs.getBoolean("haptics", true),
+        // Older installs only stored on/off; "on" was the Light pulse.
+        hapticStyle = prefs.getString("haptic_style", null)
+            ?.let { name -> runCatching { HapticStyle.valueOf(name) }.getOrNull() }
+            ?: if (prefs.getBoolean("haptics", true)) HapticStyle.LIGHT else HapticStyle.OFF,
         keepScreenOn = prefs.getBoolean("keep_screen_on", true),
         scaleMode = runCatching {
             ScaleMode.valueOf(prefs.getString("scale_mode", ScaleMode.FIT_SCREEN.name)!!)
@@ -60,16 +70,16 @@ class AssetStore(private val context: Context) {
         prefs.edit()
             .putBoolean("unlock_all", p.unlockAll)
             .putBoolean("midi_only", p.midiOnly)
-            .putBoolean("haptics", p.hapticsEnabled)
+            .putString("haptic_style", p.hapticStyle.name)
             .putBoolean("keep_screen_on", p.keepScreenOn)
             .putString("scale_mode", p.scaleMode.name)
             .apply()
     }
 
     fun snapshot(): InstalledAssets {
-        val flacCount = flacDir.listFiles()?.count {
-            it.isFile && it.extension.equals("flac", ignoreCase = true)
-        } ?: 0
+        val tracks = flacDir.listFiles()?.filter { it.isFile }.orEmpty()
+        val recorded = tracks.count { it.extension.equals("flac", ignoreCase = true) }
+        val phone = tracks.count { it.extension.equals("wav", ignoreCase = true) }
         val soundsCount = soundsDir.listFiles()?.count {
             it.isFile && it.extension.equals("wav", ignoreCase = true)
         } ?: 0
@@ -80,8 +90,11 @@ class AssetStore(private val context: Context) {
             sf2Name = prefs.getString("sf2_name", null),
             flacDir = flacDir,
             soundsDir = soundsDir,
-            flacCount = flacCount,
+            flacCount = recorded + phone,
+            recordedTrackCount = recorded,
+            phoneTrackCount = phone,
             soundsCount = soundsCount,
+            firmwareReport = prefs.getString("firmware_report", null),
             saveFile = saveFile,
             saveExists = saveFile.isFile && saveFile.length() == 4096L,
         )
@@ -103,6 +116,46 @@ class AssetStore(private val context: Context) {
         val displayName = queryDisplayName(uri) ?: "MusicWorld.pxo"
         prefs.edit().putString("pxo_name", displayName).apply()
         "Imported $displayName (${verdict.removePrefix("OK:")} songs verified)"
+    }
+
+    /**
+     * Extracts MusicWorld.pxo from the user's own phone firmware files (e.g. MPEH.fls and the
+     * CUST .dfat) and, if [renderMusic], renders the game's music through the phone's own synth
+     * into the soundtrack folder. Returns the import report (for a GitHub issue) either way.
+     */
+    fun importFirmware(uris: List<Uri>, renderMusic: Boolean): Pair<Boolean, String> {
+        val work = File(context.cacheDir, "fw_import").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        try {
+            val paths = uris.mapIndexed { i, uri ->
+                val f = File(work, "part$i.bin")
+                copyUriToFile(uri, f)
+                f.absolutePath
+            }
+            val out = File(work, "out")
+            val result = NativeEngine.nativeImportFirmware(
+                paths.toTypedArray(),
+                out.absolutePath,
+                flacDir.absolutePath,
+                renderMusic,
+            )
+            val ok = result.startsWith("OK\n")
+            val report = result.substringAfter('\n')
+            val extracted = File(out, "MusicWorld.pxo")
+            if (ok && extracted.isFile) {
+                if (pxoFile.exists()) pxoFile.delete()
+                extracted.copyTo(pxoFile, overwrite = true)
+                prefs.edit().putString("pxo_name", "MusicWorld.pxo (from firmware)").apply()
+            }
+            prefs.edit().putString("firmware_report", report).apply()
+            return ok to report
+        } catch (e: Exception) {
+            return false to (e.message ?: "Firmware import failed")
+        } finally {
+            work.deleteRecursively()
+        }
     }
 
     fun importSoundfont(uri: Uri): Result<String> = runCatching {
